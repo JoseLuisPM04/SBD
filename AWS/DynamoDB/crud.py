@@ -1,7 +1,9 @@
 from botocore.exceptions import ClientError
+import os
+import pymysql
 
 
-
+#DYNAMODB
 def putD(resource, nombre_tabla, datos): # Inserta datos en la tabla
     try:
         tabla = resource.Table(nombre_tabla)
@@ -110,3 +112,54 @@ def delConditional(resource, nombre_tabla, clave_busqueda=None, condicion_expres
         else: 
             print(f"Error al eliminar en {nombre_tabla}: {e.response['Error']['Message']}") 
             return None
+
+def scanMultiFilter(resource, nombre_tabla, filtro_expresion, nombre_indice=None):
+    try:
+        tabla = resource.Table(nombre_tabla)
+        kwargs = {'FilterExpression': filtro_expresion}
+
+        if nombre_indice:
+            kwargs['IndexName'] = nombre_indice
+
+        respuesta = tabla.scan(**kwargs)
+        items = respuesta.get('Items', [])
+
+        while 'LastEvaluatedKey' in respuesta:
+            kwargs_paginado = kwargs.copy()
+            kwargs_paginado['ExclusiveStartKey'] = respuesta['LastEvaluatedKey']
+            respuesta = tabla.scan(**kwargs_paginado)
+            items.extend(respuesta.get('Items', []))
+
+        return items
+    except ClientError as e:
+        print(f"Hubo un error al leer los datos en {nombre_tabla}: {e}")
+
+
+def partiqlQuery(dynamodb, statement, parameters):
+    respuesta = dynamodb.execute_statement(
+        Statement=statement,
+        Parameters=parameters
+    )
+    return respuesta.get('Items', [])
+
+#RDS
+def crearDBRds(rds, security_group_ids=None):
+    try:
+        params = {
+            "DBInstanceIdentifier": os.getenv("DB_INSTANCE_IDENTIFIER", "cohousingdb"),
+            "AllocatedStorage": 20,
+            "DBInstanceClass": "db.t4g.micro",
+            "Engine": "mariadb",
+            "MasterUsername": os.getenv("DB_USER"),
+            "MasterUserPassword": os.getenv("DB_PASSWORD"),
+            "PubliclyAccessible": True,
+        }
+        if security_group_ids:
+            params["VpcSecurityGroupIds"] = security_group_ids
+
+        rds.create_db_instance(**params)
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "DBInstanceAlreadyExists":
+            print("La instancia RDS ya existe")
+        else:
+            print(f"Hubo un error al crear la instancia RDS: {e}")

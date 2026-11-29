@@ -1,11 +1,17 @@
-from sesion import getClient, getResource
+import json
+
+from sesion import getClientDynamoDB, getClientRDS, getResourceDynamoDB
 from tablas import crearTabla
-from crud import putD, getAllD, getSingle , updSingle, delSingle, scanFilter, delConditional
+from crud import *
 from decimal import Decimal
+from boto3.dynamodb.conditions import Attr
+import mysql.connector
 
 #VARIABLES
-dynamodb = getClient()
-resource = getResource()
+dynamodb = getClientDynamoDB()
+resource = getResourceDynamoDB()
+rds = getClientRDS()
+endpointRDS = None
 tablas= ['lecturas_sensores', 'reservas_espacios', 'incidencias_convivencia']
 datos_lecturas_sensores = [ 
     { 
@@ -100,7 +106,7 @@ datos_incidencias_convivencia = [
         "prioridad": "BAJA" 
     } ]
 
-#EJERCICIOS
+#EJERCICIOS DYNAMODB
 def ejer1():
     print("Ejercicio: Crear al menos 3 tablas: Una sin indice local ni global. Otra con un Índice Local. Otra con un Índice Global")
     crearTabla(dynamodb=dynamodb)
@@ -206,8 +212,241 @@ def ejer8():
         nombre_indice='GSI-ResidenteIncidencias', 
         condicion_expresion="residente_id = :rid", 
         valores_expresion={':rid': 'RES-1039'} )
+
+def ejer9():
+    print("\nEjercicio 9: Obtener registros aplicando varios filtros en cada tabla")
+
+    print("\n1. lecturas_sensores: alerta=True y unidad='ppm'")
+    print(scanMultiFilter(
+        resource,
+        tablas[0],
+        Attr('alerta').eq(True) & Attr('unidad').eq('ppm')
+    ))
+
+    print("\n2. reservas_espacios: estado_reserva='PENDIENTE' y num_asistentes >= 5")
+    print(scanMultiFilter(
+        resource,
+        tablas[1],
+        Attr('estado_reserva').eq('PENDIENTE') & Attr('num_asistentes').gte(5)
+    ))
+
+    print("\n3. incidencias_convivencia: estado='PENDIENTE' y prioridad='BAJA'")
+    print(scanMultiFilter(
+        resource,
+        tablas[2],
+        Attr('estado').eq('PENDIENTE') & Attr('prioridad').eq('BAJA'),
+        nombre_indice='GSI-ResidenteIncidencias'
+    ))
+
+def ejer10():
+    print("\nEjercicio 10: Consultar cada tabla mediante PartiQL")
+    query = 'SELECT * FROM "lecturas_sensores" WHERE alerta = ? AND unidad = ?'
+    params = [{'BOOL': True}, {'S': 'ppm'}]
+    print(f"\n1. lecturas_sensores: {query}  donde {params}")
+    print(partiqlQuery(
+        dynamodb,
+        query,
+        params
+    ))
+    query = 'SELECT * FROM "reservas_espacios" WHERE estado_reserva = ? AND num_asistentes >= ?'
+    params = [{'S': 'PENDIENTE'}, {'N': '5'}]
+    print(f"\n2. reservas_espacios: {query}  donde {params}")
+    print(partiqlQuery(
+        dynamodb,
+        query,
+        params
+    ))
+    query = 'SELECT * FROM "incidencias_convivencia" WHERE estado = ? AND prioridad = ?'
+    params = [{'S': 'PENDIENTE'}, {'S': 'BAJA'}]
+    print(f"\n3. incidencias_convivencia: {query}  donde {params}")
+    print(partiqlQuery(
+        dynamodb,
+        query,
+        params
+    ))
+
+#EJERCICIOS RDS
+def ejer1RDS():
+    print("\n\nEjercicio 1 RDS: Crear instancia MariaDB y base de datos")
+
+    db_instance_id = os.getenv("DB_INSTANCE_IDENTIFIER", "cohousingdb")
+    print(f"\nCreando la instancia RDS: {db_instance_id} (esto puede tardar unos minutos)")
+
+    crearDBRds(rds)
+    waiter = rds.get_waiter("db_instance_available")
+    waiter.wait(DBInstanceIdentifier=db_instance_id)
+
+    info = rds.describe_db_instances(DBInstanceIdentifier=db_instance_id)
+    print(f"Instancia RDS creada: {info['DBInstances'][0]['DBInstanceIdentifier']}, RECUERDA HABILITAR LA IPV4")
+
+    global endpointRDS
+    endpointRDS = info["DBInstances"][0]["Endpoint"]["Address"]
+
+
+def ejer2RDS():
+    print("\n\nEjercicio 2 RDS: Crear las tablas e insertar tres datos en cada una")
+
+    if not endpointRDS:
+        raise RuntimeError("No hay endpoint RDS. Ejecuta primero ejer1RDS().")
+
+    db_name = os.getenv("DB_NAME", "cohousingDB")
+
+    config = {
+        "user": os.getenv("DB_USER"),
+        "password": os.getenv("DB_PASSWORD"),
+        "host": endpointRDS,
+        "port": 3306,
+        "connection_timeout": 10,
+    }
+
+    cnx = mysql.connector.connect(**config)
+    cursor = cnx.cursor(dictionary=True)
+
+    try:
+        cursor.execute(f"CREATE DATABASE IF NOT EXISTS `{db_name}`")
+        cursor.execute(f"USE `{db_name}`")
+
+        print("\nTabla: lecturas_sensores")
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS lecturas_sensores (
+                sensor_id VARCHAR(50) NOT NULL,
+                `timestamp` VARCHAR(30) NOT NULL,
+                valor DECIMAL(10, 2),
+                unidad VARCHAR(20) NOT NULL,
+                humedad_pct INT,
+                nivel_bateria_pct INT,
+                alerta BOOLEAN NOT NULL DEFAULT FALSE,
+                mensaje_alerta VARCHAR(255),
+                PRIMARY KEY (sensor_id, `timestamp`)
+            ) ENGINE=InnoDB
+        """)
+        cursor.executemany("""
+            INSERT IGNORE INTO lecturas_sensores
+            (sensor_id, `timestamp`, valor, unidad, humedad_pct,
+             nivel_bateria_pct, alerta, mensaje_alerta)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        """, [
+            (
+                dato["sensor_id"], dato["timestamp"], dato.get("valor"),
+                dato["unidad"], dato.get("humedad_pct"),
+                dato.get("nivel_bateria_pct"), dato["alerta"],
+                dato.get("mensaje_alerta")
+            )
+            for dato in datos_lecturas_sensores
+        ])
+        print(f"Resultado: {cursor.rowcount} filas insertadas o ignoradas.")
+
+        print("\nTabla: reservas_espacios")
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS reservas_espacios (
+                espacio_id VARCHAR(50) NOT NULL,
+                fecha_reserva DATE NOT NULL,
+                estado_reserva VARCHAR(30) NOT NULL,
+                reserva_id VARCHAR(50) NOT NULL,
+                residente_id VARCHAR(50) NOT NULL,
+                hora_inicio TIME NOT NULL,
+                hora_fin TIME NOT NULL,
+                motivo VARCHAR(255),
+                num_asistentes INT NOT NULL,
+                PRIMARY KEY (reserva_id)
+            ) ENGINE=InnoDB
+        """)
+        cursor.executemany("""
+            INSERT IGNORE INTO reservas_espacios
+            (espacio_id, fecha_reserva, estado_reserva, reserva_id,
+             residente_id, hora_inicio, hora_fin, motivo, num_asistentes)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """, [
+            (
+                dato["espacio_id"], dato["fecha_reserva"],
+                dato["estado_reserva"], dato["reserva_id"],
+                dato["residente_id"], dato["hora_inicio"],
+                dato["hora_fin"], dato["motivo"], dato["num_asistentes"]
+            )
+            for dato in datos_reservas_espacios
+        ])
+        print(f"Resultado: {cursor.rowcount} filas insertadas o ignoradas.")
+
+        print("\nTabla: incidencias_convivencia")
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS incidencias_convivencia (
+                incidencia_id VARCHAR(50) NOT NULL PRIMARY KEY,
+                residente_id VARCHAR(50) NOT NULL,
+                fecha_creacion VARCHAR(30) NOT NULL,
+                titulo VARCHAR(255) NOT NULL,
+                descripcion TEXT,
+                categoria VARCHAR(50),
+                estado VARCHAR(30) NOT NULL,
+                prioridad VARCHAR(20) NOT NULL
+            ) ENGINE=InnoDB
+        """)
+        cursor.executemany("""
+            INSERT IGNORE INTO incidencias_convivencia
+            (incidencia_id, residente_id, fecha_creacion, titulo,
+             descripcion, categoria, estado, prioridad)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        """, [
+            (
+                dato["incidencia_id"], dato["residente_id"],
+                dato["fecha_creacion"], dato["titulo"],
+                dato["descripcion"], dato["categoria"],
+                dato["estado"], dato["prioridad"]
+            )
+            for dato in datos_incidencias_convivencia
+        ])
+        print(f"Resultado: {cursor.rowcount} filas insertadas o ignoradas.")
+
+        cnx.commit()
+    finally:
+        cursor.close()
+        cnx.close()
+
+def ejer3RDS():
+    print("\nEjercicio 3 RDS: realizar tres consultas y mostrar resultados en JSON")
+
+    if not endpointRDS:
+        raise RuntimeError("No hay endpoint RDS. Ejecuta primero ejer1RDS().")
+
+    db_name = os.getenv("DB_NAME", "cohousingDB")
+
+    cnx = mysql.connector.connect(
+        user=os.getenv("DB_USER"),
+        password=os.getenv("DB_PASSWORD"),
+        host=endpointRDS,
+        port=3306,
+        database=db_name,
+        connection_timeout=10
+    )
+    cursor = cnx.cursor(dictionary=True)
+
+    try:
+        consultas = {
+            "sensores_con_alerta": """
+                SELECT * FROM lecturas_sensores
+                WHERE alerta = TRUE
+            """,
+            "reservas_confirmadas": """
+                SELECT * FROM reservas_espacios
+                WHERE estado_reserva = 'CONFIRMADA'
+            """,
+            "incidencias_prioridad_alta": """
+                SELECT * FROM incidencias_convivencia
+                WHERE prioridad = 'ALTA'
+            """
+        }
+
+        resultados = {}
+        for nombre, consulta in consultas.items():
+            cursor.execute(consulta)
+            resultados[nombre] = cursor.fetchall()
+
+        print(json.dumps(resultados, ensure_ascii=False, indent=4, default=str))
+    finally:
+        cursor.close()
+        cnx.close()
 #MAIN
 if __name__ == "__main__":
+    print("\n\nEJERCICIOS EN DYNAMODB\n")
     ejer1()
     ejer2()
     ejer3()
@@ -218,5 +457,14 @@ if __name__ == "__main__":
     ejer8()
     print(f"Se insertaran los tres registros de nuevo en la base de datos")
     ejer2()
+    ejer9()
+    ejer10()
+    print(f"\n\nEJERCICIOS EN RDS\n")
+    ejer1RDS()
+    ejer2RDS()
+    ejer3RDS()
+
+
     #Cierre del cliente dynamo
     dynamodb.close()
+    rds.close()

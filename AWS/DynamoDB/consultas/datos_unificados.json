@@ -1,0 +1,79 @@
+{
+    "dynamodb": {
+        "lecturas_sensores": [
+            {
+                "valor": 1050,
+                "mensaje_alerta": "Ventilación necesaria en Sala Común",
+                "nivel_bateria_pct": 78,
+                "unidad": "ppm",
+                "sensor_id": "SNS-CO2-002",
+                "alerta": true,
+                "timestamp": "2026-11-17T08:31:00Z"
+            }
+        ],
+        "reservas_espacios": [
+            {
+                "num_asistentes": 12,
+                "hora_inicio": "13:00",
+                "espacio_id": "ESP-COCINA-01",
+                "reserva_id": "RESV-2026-101",
+                "motivo": "Comida comunitaria de fin de semana",
+                "residente_id": "RES-8842",
+                "hora_fin": "16:00",
+                "estado_reserva": "CONFIRMADA",
+                "fecha_reserva": "2026-11-20"
+            }
+        ],
+        "incidencias_convivencia": [
+            {
+                "descripcion": "La lavadora nº 2 muestra error de drenaje.",
+                "incidencia_id": "INC-2026-002",
+                "prioridad": "ALTA",
+                "fecha_creacion": "2026-11-15T09:15:00Z",
+                "residente_id": "RES-1039",
+                "titulo": "Lavadora común averiada",
+                "categoria": "EQUIPAMIENTO",
+                "estado": "EN_REVISION"
+            }
+        ]
+    },
+    "rds": {
+        "lecturas_sensores": [
+            {
+                "sensor_id": "SNS-CO2-002",
+                "timestamp": "2026-11-17T08:31:00Z",
+                "valor": 1050,
+                "unidad": "ppm",
+                "humedad_pct": null,
+                "nivel_bateria_pct": 78,
+                "alerta": 1,
+                "mensaje_alerta": "Ventilación necesaria en Sala Común"
+            }
+        ],
+        "reservas_espacios": [
+            {
+                "espacio_id": "ESP-COCINA-01",
+                "fecha_reserva": "2026-11-20",
+                "estado_reserva": "CONFIRMADA",
+                "reserva_id": "RESV-2026-101",
+                "residente_id": "RES-8842",
+                "hora_inicio": "13:00:00",
+                "hora_fin": "16:00:00",
+                "motivo": "Comida comunitaria de fin de semana",
+                "num_asistentes": 12
+            }
+        ],
+        "incidencias_convivencia": [
+            {
+                "incidencia_id": "INC-2026-002",
+                "residente_id": "RES-1039",
+                "fecha_creacion": "2026-11-15T09:15:00Z",
+                "titulo": "Lavadora común averiada",
+                "descripcion": "La lavadora nº 2 muestra error de drenaje.",
+                "categoria": "EQUIPAMIENTO",
+                "estado": "EN_REVISION",
+                "prioridad": "ALTA"
+            }
+        ]
+    }
+}

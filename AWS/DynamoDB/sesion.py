@@ -19,15 +19,21 @@ def crearSesion():
     except Exception as e:
         print(f"La conexion con aws falló {e}")
 
-def getClient():
+def getClientDynamoDB():
     global session
     if not session:
         session = crearSesion()
     return session.client('dynamodb')
 
-def getResource():
+def getResourceDynamoDB():
     global session
     if not session:
         session = crearSesion()
     return session.resource('dynamodb')
+
+def getClientRDS():
+    global session
+    if not session:
+        session = crearSesion()
+    return session.client('rds')
 
