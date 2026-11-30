@@ -10,6 +10,13 @@ from boto3.dynamodb.conditions import Attr
 
 from sesion import getClientRDS, getResourceDynamoDB
 
+rds = getClientRDS()
+db_instance_id = os.getenv("DB_INSTANCE_IDENTIFIER", "cohousingdb")
+info = rds.describe_db_instances(DBInstanceIdentifier=db_instance_id)
+print(f"Instancia RDS creada: {info['DBInstances'][0]['DBInstanceIdentifier']}, RECUERDA HABILITAR LA IPV4")
+
+
+endpointRDS = info["DBInstances"][0]["Endpoint"]["Address"]
 
 def obtener_todos_filtrados(tabla, filtro):
     resultados = []
@@ -71,19 +78,15 @@ def main():
         if not endpoint:
             raise RuntimeError("La instancia RDS todavía no tiene un endpoint disponible.")
 
-        # Conectar a MariaDB mediante TLS
-        certificado = Path(__file__).resolve().parent.parent / "global-bundle.pem"
-        conexion = mysql.connector.connect(
-            host=endpoint,
-            port=3306,
-            user=os.getenv("DB_USER"),
-            password=os.getenv("DB_PASSWORD"),
-            database=os.getenv("DB_NAME", "cohousingDB"),
-            connection_timeout=10,
-            ssl_ca=str(certificado),
-            ssl_verify_cert=True,
-            ssl_verify_identity=True
-        )
+        config = {
+            "user": os.getenv("DB_USER"),
+            "password": os.getenv("DB_PASSWORD"),
+            "host": endpointRDS,
+            "port": 3306,
+            "connection_timeout": 10,
+        }
+    
+        conexion = mysql.connector.connect(**config)
         cursor = conexion.cursor(dictionary=True)
 
         consultas_rds = {
@@ -104,6 +107,9 @@ def main():
         }
 
         resultados_rds = {}
+        db_name = os.getenv('DB_NAME')
+        cursor.execute(f"USE `{db_name}`")
+
         for nombre_tabla, (consulta, parametros) in consultas_rds.items():
             cursor.execute(consulta, parametros)
             resultados_rds[nombre_tabla] = cursor.fetchall()

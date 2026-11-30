@@ -30,9 +30,9 @@
                 "incidencia_id": "INC-2026-002",
                 "prioridad": "ALTA",
                 "fecha_creacion": "2026-11-15T09:15:00Z",
-                "residente_id": "RES-1039",
-                "titulo": "Lavadora común averiada",
                 "categoria": "EQUIPAMIENTO",
+                "titulo": "Lavadora común averiada",
+                "residente_id": "RES-1039",
                 "estado": "EN_REVISION"
             }
         ]
