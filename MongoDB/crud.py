@@ -4,10 +4,4 @@ def crearBD(cliente, nombre_bd, nombre_col):
     return coleccion
 
 def countD(col):
-    print(col.count_documents({}))
-
-def insertOne(nombre_col, datos):
-    try:
-        nombre_col.insert_one(datos)
-    except Exception as e:
-        print(f"Ocurrio un problema: {e}")
+    print(f"Número de documentos en {col.name}: {col.count_documents({})}")
